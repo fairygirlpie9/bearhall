@@ -1,0 +1,759 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bear Hall - Interactive Scene</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: Arial, sans-serif;
+        }
+        #canvas-container {
+            width: 100vw;
+            height: 100vh;
+        }
+        #loading {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: white;
+            font-size: 24px;
+            text-align: center;
+            background: rgba(0,0,0,0.8);
+            padding: 20px 40px;
+            border-radius: 10px;
+            z-index: 2000;
+        }
+        #loading.hidden {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div id="canvas-container"></div>
+    <div id="loading">Loading Bear Hall...</div>
+
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+        }
+    }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+        import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+        import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
+        import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+
+        // Make THREE global for the custom script
+        window.THREE = THREE;
+
+        // ===== BASIC SETUP =====
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0xffffff);
+
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 10, 50); // Start closer and lower
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        renderer.setClearColor(0xffffff);
+        document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+        // Add better lighting for shadows
+        const mainLight = new THREE.DirectionalLight(0xffffff, 1.2);
+        mainLight.position.set(50, 100, 50);
+        mainLight.castShadow = true;
+        mainLight.shadow.mapSize.width = 2048;
+        mainLight.shadow.mapSize.height = 2048;
+        scene.add(mainLight);
+
+        const fillLight = new THREE.DirectionalLight(0xffffff, 0.4);
+        fillLight.position.set(-50, 50, -50);
+        scene.add(fillLight);
+
+        const ambientBase = new THREE.AmbientLight(0xffffff, 0.6);
+        scene.add(ambientBase);
+
+        // Make scene, camera, renderer global
+        window.scene = scene;
+        window.camera = camera;
+        window.renderer = renderer;
+
+        const loadingDiv = document.getElementById('loading');
+
+        // ===== LOAD EXR ENVIRONMENT =====
+        // EXR removed - using directional lights instead for better performance
+
+        // ===== LOAD GLB WITH DRACO =====
+        const loader = new GLTFLoader();
+        
+        // Setup Draco decoder
+        const dracoLoader = new DRACOLoader();
+        dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/');
+        dracoLoader.setDecoderConfig({ type: 'js' });
+        loader.setDRACOLoader(dracoLoader);
+
+        const clock = new THREE.Clock();
+
+        loader.load(
+            './bearhall.glb',
+            function (gltf) {
+                console.log('GLB loaded successfully!');
+                scene.add(gltf.scene);
+
+                // Log all animations found
+                if (gltf.animations && gltf.animations.length > 0) {
+                    console.log('Found animations:', gltf.animations.map(a => a.name));
+                } else {
+                    console.warn('No animations found in GLB');
+                }
+
+                // Store animations globally for custom script
+                window.gltfAnimations = gltf.animations;
+                window.gltfScene = gltf.scene;
+
+                loadingDiv.classList.add('hidden');
+
+                // Initialize custom script after GLB loads (secondary loading)
+                setTimeout(() => initCustomScript(), 100);
+            },
+            function (xhr) {
+                if (xhr.total > 0) {
+                    const percent = (xhr.loaded / xhr.total * 100).toFixed(0);
+                    loadingDiv.textContent = `Loading Bear Hall... ${percent}%`;
+                }
+            },
+            function (error) {
+                console.error('Error loading GLB:', error);
+                loadingDiv.textContent = 'Error loading scene';
+            }
+        );
+
+        // ===== CUSTOM SCRIPT INTEGRATION =====
+        function initCustomScript() {
+            // CONFIGURATION
+            const SHOP_URL = 'https://www.danielleroyer.com/';
+            const ROOF_OBJECT_NAME = 'roof';
+            const MIDNIGHT_OUD_NAME = 'midnight_oud';
+
+            const HOTSPOTS = [
+                { objectName: 'Prints.003', label: '🖼️ Prints', url: 'https://www.danielleroyer.com/collections/prints' },
+                { objectName: 'midnight oud', label: '🕯️ Midnight Oud', url: 'https://www.danielleroyer.com/collections/home' }
+            ];
+
+            // ANIMATION MIXER
+            let mixer = new THREE.AnimationMixer(scene);
+            
+            // Try to find and play cable car animations
+            if (window.gltfAnimations && window.gltfAnimations.length > 0) {
+                console.log('Setting up animations...');
+                window.gltfAnimations.forEach(function(clip) {
+                    console.log('Playing animation:', clip.name);
+                    const action = mixer.clipAction(clip);
+                    action.loop = THREE.LoopRepeat;
+                    action.play();
+                });
+            } else {
+                console.warn('No animations found to play');
+            }
+
+            // Also check for animations on individual objects
+            scene.traverse(function(object) {
+                if (object.name && (object.name.toLowerCase().includes('cablecar') || object.name.toLowerCase().includes('cable'))) {
+                    console.log('Found cable car object:', object.name);
+                }
+            });
+
+            // SNOW PARTICLES
+            const particleCount = 5000;
+            const snowParticles = new THREE.BufferGeometry();
+            const snowPositions = new Float32Array(particleCount * 3);
+            const snowVelocities = new Float32Array(particleCount * 3);
+            const snowSizes = new Float32Array(particleCount);
+
+            for (let i = 0; i < particleCount * 3; i += 3) {
+                snowPositions[i] = Math.random() * 400 - 200;
+                snowPositions[i + 1] = Math.random() * 400 - 200;
+                snowPositions[i + 2] = Math.random() * 400 - 200;
+                
+                snowVelocities[i] = (Math.random() - 0.5) * 0.1;
+                snowVelocities[i + 1] = -Math.random() * 0.3 - 0.1;
+                snowVelocities[i + 2] = (Math.random() - 0.5) * 0.1;
+                
+                snowSizes[i / 3] = Math.random() * 1.5 + 0.3;
+            }
+
+            snowParticles.setAttribute('position', new THREE.BufferAttribute(snowPositions, 3));
+            snowParticles.setAttribute('size', new THREE.BufferAttribute(snowSizes, 1));
+
+            const snowMaterial = new THREE.PointsMaterial({
+                color: 0xffffff,
+                size: 1.0,
+                transparent: true,
+                opacity: 0.8,
+                blending: THREE.AdditiveBlending,
+                sizeAttenuation: true
+            });
+
+            const snowSystem = new THREE.Points(snowParticles, snowMaterial);
+            scene.add(snowSystem);
+
+            // DUST PARTICLES
+            const dustCount = 1500;
+            const dustParticles = new THREE.BufferGeometry();
+            const dustPositions = new Float32Array(dustCount * 3);
+            const dustVelocities = new Float32Array(dustCount * 3);
+            const dustColors = new Float32Array(dustCount * 3);
+
+            for (let i = 0; i < dustCount * 3; i += 3) {
+                dustPositions[i] = Math.random() * 100 - 50;
+                dustPositions[i + 1] = Math.random() * 50;
+                dustPositions[i + 2] = Math.random() * 100 - 50;
+                
+                dustVelocities[i] = (Math.random() - 0.5) * 0.05;
+                dustVelocities[i + 1] = Math.random() * 0.05 + 0.02;
+                dustVelocities[i + 2] = (Math.random() - 0.5) * 0.05;
+                
+                const colorChoice = Math.random();
+                if (colorChoice < 0.33) {
+                    dustColors[i] = 1.0; dustColors[i + 1] = 0.9; dustColors[i + 2] = 0.7;
+                } else if (colorChoice < 0.66) {
+                    dustColors[i] = 1.0; dustColors[i + 1] = 1.0; dustColors[i + 2] = 1.0;
+                } else {
+                    dustColors[i] = 0.8; dustColors[i + 1] = 0.9; dustColors[i + 2] = 1.0;
+                }
+            }
+
+            dustParticles.setAttribute('position', new THREE.BufferAttribute(dustPositions, 3));
+            dustParticles.setAttribute('color', new THREE.BufferAttribute(dustColors, 3));
+
+            const dustMaterial = new THREE.PointsMaterial({
+                size: 0.3,
+                transparent: true,
+                opacity: 0.15,
+                vertexColors: true,
+                blending: THREE.AdditiveBlending
+            });
+
+            const dustSystem = new THREE.Points(dustParticles, dustMaterial);
+            scene.add(dustSystem);
+
+            // SMOKE FROM MUGS + Small whisps from Fire.001 and Fire.009
+            const smokeParticles = [];
+            const smokeSourceNames = ['Mug1', 'Mug2', 'Mug3', 'Mug4', 'Fire.001', 'Fire.009'];
+
+            const smokeVertexShader = `
+                attribute float size;
+                attribute float opacity;
+                varying float vOpacity;
+                
+                void main() {
+                    vOpacity = opacity;
+                    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+                    gl_PointSize = size * (300.0 / -mvPosition.z);
+                    gl_Position = projectionMatrix * mvPosition;
+                }
+            `;
+
+            const smokeFragmentShader = `
+                varying float vOpacity;
+                
+                void main() {
+                    vec2 center = gl_PointCoord - vec2(0.5);
+                    float dist = length(center);
+                    float alpha = smoothstep(0.5, 0.0, dist) * vOpacity;
+                    float noise = sin(dist * 20.0) * 0.1 + 0.9;
+                    alpha *= noise;
+                    gl_FragColor = vec4(1.0, 1.0, 1.0, alpha * 0.6);
+                }
+            `;
+
+            smokeSourceNames.forEach(sourceName => {
+                const sourceObj = scene.getObjectByName(sourceName);
+                if (sourceObj) {
+                    const isFire = sourceName.includes('Fire');
+                    const smokeCount = isFire ? 15 : 30; // Fewer particles for fire whisps
+                    const smokeGeometry = new THREE.BufferGeometry();
+                    const smokePositions = new Float32Array(smokeCount * 3);
+                    const smokeOpacities = new Float32Array(smokeCount);
+                    const smokeSizes = new Float32Array(smokeCount);
+                    
+                    const worldPos = new THREE.Vector3();
+                    sourceObj.getWorldPosition(worldPos);
+                    
+                    for (let i = 0; i < smokeCount; i++) {
+                        const spread = isFire ? 0.15 : 0.3;
+                        smokePositions[i * 3] = worldPos.x + (Math.random() - 0.5) * spread;
+                        smokePositions[i * 3 + 1] = worldPos.y + Math.random() * (isFire ? 2 : 3);
+                        smokePositions[i * 3 + 2] = worldPos.z + (Math.random() - 0.5) * spread;
+                        smokeOpacities[i] = Math.random() * (isFire ? 0.3 : 1.0);
+                        smokeSizes[i] = Math.random() * (isFire ? 0.3 : 0.6) + (isFire ? 0.2 : 0.4);
+                    }
+                    
+                    smokeGeometry.setAttribute('position', new THREE.BufferAttribute(smokePositions, 3));
+                    smokeGeometry.setAttribute('opacity', new THREE.BufferAttribute(smokeOpacities, 1));
+                    smokeGeometry.setAttribute('size', new THREE.BufferAttribute(smokeSizes, 1));
+                    
+                    const smokeMaterial = new THREE.ShaderMaterial({
+                        vertexShader: smokeVertexShader,
+                        fragmentShader: smokeFragmentShader,
+                        transparent: true,
+                        depthWrite: false,
+                        blending: THREE.AdditiveBlending
+                    });
+                    
+                    const smoke = new THREE.Points(smokeGeometry, smokeMaterial);
+                    scene.add(smoke);
+                    
+                    smokeParticles.push({
+                        system: smoke,
+                        positions: smokePositions,
+                        opacities: smokeOpacities,
+                        sizes: smokeSizes,
+                        sourcePos: worldPos.clone(),
+                        count: smokeCount,
+                        isFire: isFire
+                    });
+                } else {
+                    console.warn(`Smoke source "${sourceName}" not found in scene`);
+                }
+            });
+
+            // PRODUCT HOTSPOTS
+            const hotspotElements = [];
+            const hotspotContainer = document.createElement('div');
+            hotspotContainer.style.cssText = `position: fixed; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 500;`;
+            document.body.appendChild(hotspotContainer);
+
+            HOTSPOTS.forEach((hotspot) => {
+                const obj = scene.getObjectByName(hotspot.objectName);
+                if (obj) {
+                    const orbGeometry = new THREE.SphereGeometry(0.3, 16, 16);
+                    const orbMaterial = new THREE.MeshBasicMaterial({
+                        color: 0x667eea,
+                        transparent: true,
+                        opacity: 0.8,
+                        emissive: 0x667eea,
+                        emissiveIntensity: 0.5
+                    });
+                    const orb = new THREE.Mesh(orbGeometry, orbMaterial);
+                    
+                    const worldPos = new THREE.Vector3();
+                    obj.getWorldPosition(worldPos);
+                    orb.position.copy(worldPos);
+                    orb.position.y += 2;
+                    
+                    const ringGeometry = new THREE.RingGeometry(0.4, 0.5, 32);
+                    const ringMaterial = new THREE.MeshBasicMaterial({
+                        color: 0x667eea,
+                        transparent: true,
+                        opacity: 0.4,
+                        side: THREE.DoubleSide
+                    });
+                    const ring = new THREE.Mesh(ringGeometry, ringMaterial);
+                    ring.rotation.x = Math.PI / 2;
+                    orb.add(ring);
+                    
+                    scene.add(orb);
+                    hotspotElements.push({ orb, ring, object: obj, url: hotspot.url, pulseOffset: Math.random() * Math.PI * 2 });
+                }
+            });
+
+            const raycaster = new THREE.Raycaster();
+            const mouse = new THREE.Vector2();
+
+            document.addEventListener('click', (e) => {
+                if (e.target.tagName === 'BUTTON' || controlPanel.contains(e.target)) return;
+                
+                mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+                mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+                
+                raycaster.setFromCamera(mouse, camera);
+                const orbs = hotspotElements.map(h => h.orb);
+                const intersects = raycaster.intersectObjects(orbs);
+                
+                if (intersects.length > 0) {
+                    const clickedOrb = intersects[0].object;
+                    const hotspot = hotspotElements.find(h => h.orb === clickedOrb);
+                    if (hotspot) window.open(hotspot.url, '_blank');
+                }
+            });
+
+            // FOG
+            scene.fog = new THREE.Fog(0xccddff, 200, 500);
+
+            // MIDNIGHT OUD
+            let midnightOud = scene.getObjectByName(MIDNIGHT_OUD_NAME);
+            let oudTime = 0;
+
+            // CANDLE FLAMES - Store but don't animate
+            const candles = [];
+            const candleFlickerData = [];
+            let mainFire = null;
+            let mainFire003 = null;
+
+            scene.traverse(function(object) {
+                if (object.name && object.name.toLowerCase().includes('fire')) {
+                    console.log('Found fire object:', object.name);
+                    // Just log them, no animation needed
+                }
+            });
+
+            // CANDLE LIGHTS
+            const candleLights = [];
+            scene.traverse(function(object) {
+                if (object.isLight && object.intensity > 0) {
+                    candleLights.push({
+                        light: object,
+                        originalIntensity: object.intensity,
+                        flickerSpeed: Math.random() * 0.8 + 0.3,
+                        offset: Math.random() * Math.PI * 2
+                    });
+                }
+            });
+
+            // DAY/NIGHT
+            let isNightMode = false;
+            const dayAmbient = new THREE.AmbientLight(0xffffff, 0.5);
+            const nightAmbient = new THREE.AmbientLight(0x4a5f8f, 0.2);
+            scene.add(dayAmbient);
+
+            // CAMERA CONTROLS
+            let isMouseDown = false, isTouching = false;
+            let previousMouseX = 0, previousMouseY = 0;
+            let cameraAngleX = 0, cameraAngleY = Math.PI / 3;
+            let cameraDistance = 50;
+            const initialCameraDistance = 50, initialCameraAngleX = 0, initialCameraAngleY = Math.PI / 3;
+            let cameraTarget = new THREE.Vector3(0, 0, 0);
+            let cameraPanOffset = new THREE.Vector3(0, 0, 0);
+            let cameraSwayTime = 0;
+            let touchStartDistance = 0, touchStartCameraDistance = 0;
+
+            document.addEventListener('mousedown', (e) => {
+                if (e.target.tagName !== 'BUTTON' && e.target.tagName !== 'INPUT' && !controlPanel.contains(e.target)) {
+                    isMouseDown = true;
+                    previousMouseX = e.clientX;
+                    previousMouseY = e.clientY;
+                }
+            });
+
+            document.addEventListener('mousemove', (e) => {
+                if (isMouseDown) {
+                    const deltaX = e.clientX - previousMouseX;
+                    const deltaY = e.clientY - previousMouseY;
+                    
+                    if (e.shiftKey || e.button === 2) {
+                        cameraPanOffset.x -= deltaX * 0.05;
+                        cameraPanOffset.y += deltaY * 0.05;
+                    } else {
+                        cameraAngleX += deltaX * 0.005;
+                        cameraAngleY += deltaY * 0.005;
+                        cameraAngleY = Math.max(0.1, Math.min(Math.PI - 0.1, cameraAngleY));
+                    }
+                    
+                    previousMouseX = e.clientX;
+                    previousMouseY = e.clientY;
+                }
+            });
+
+            document.addEventListener('mouseup', () => { isMouseDown = false; });
+
+            document.addEventListener('wheel', (e) => {
+                e.preventDefault();
+                cameraDistance += e.deltaY * 0.1;
+                cameraDistance = Math.max(10, Math.min(450, cameraDistance));
+            }, { passive: false });
+
+            document.addEventListener('keydown', (e) => {
+                if (e.key === '+' || e.key === '=') cameraDistance = Math.max(10, cameraDistance - 5);
+                else if (e.key === '-' || e.key === '_') cameraDistance = Math.min(450, cameraDistance + 5);
+            });
+
+            document.addEventListener('touchstart', (e) => {
+                if (e.touches.length === 1 && !controlPanel.contains(e.touches[0].target)) {
+                    isTouching = true;
+                    previousMouseX = e.touches[0].clientX;
+                    previousMouseY = e.touches[0].clientY;
+                } else if (e.touches.length === 2) {
+                    const dx = e.touches[0].clientX - e.touches[1].clientX;
+                    const dy = e.touches[0].clientY - e.touches[1].clientY;
+                    touchStartDistance = Math.sqrt(dx * dx + dy * dy);
+                    touchStartCameraDistance = cameraDistance;
+                }
+            });
+
+            document.addEventListener('touchmove', (e) => {
+                if (e.touches.length === 1 && isTouching) {
+                    const deltaX = e.touches[0].clientX - previousMouseX;
+                    const deltaY = e.touches[0].clientY - previousMouseY;
+                    cameraAngleX += deltaX * 0.01;
+                    cameraAngleY += deltaY * 0.01;
+                    cameraAngleY = Math.max(0.1, Math.min(Math.PI - 0.1, cameraAngleY));
+                    previousMouseX = e.touches[0].clientX;
+                    previousMouseY = e.touches[0].clientY;
+                    e.preventDefault();
+                } else if (e.touches.length === 2) {
+                    const dx = e.touches[0].clientX - e.touches[1].clientX;
+                    const dy = e.touches[0].clientY - e.touches[1].clientY;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+                    const scale = touchStartDistance / distance;
+                    cameraDistance = touchStartCameraDistance * scale;
+                    cameraDistance = Math.max(5, Math.min(450, cameraDistance));
+                    e.preventDefault();
+                }
+            }, { passive: false });
+
+            document.addEventListener('touchend', () => { isTouching = false; });
+            document.addEventListener('contextmenu', (e) => e.preventDefault());
+
+            // UI PANEL
+            const controlPanel = document.createElement('div');
+            controlPanel.style.cssText = `position: fixed; top: 20px; right: 20px; background: rgba(0,0,0,0.8); padding: 20px; border-radius: 10px; color: white; z-index: 1000; min-width: 200px; cursor: move; user-select: none;`;
+            document.body.appendChild(controlPanel);
+
+            let isDragging = false, currentX, currentY, initialX, initialY, xOffset = 0, yOffset = 0;
+
+            controlPanel.addEventListener('mousedown', (e) => {
+                if (e.target === controlPanel || e.target.tagName === 'H3') {
+                    initialX = e.clientX - xOffset;
+                    initialY = e.clientY - yOffset;
+                    isDragging = true;
+                }
+            });
+
+            document.addEventListener('mousemove', (e) => {
+                if (isDragging) {
+                    e.preventDefault();
+                    currentX = e.clientX - initialX;
+                    currentY = e.clientY - initialY;
+                    xOffset = currentX;
+                    yOffset = currentY;
+                    controlPanel.style.transform = `translate3d(${currentX}px, ${currentY}px, 0)`;
+                }
+            });
+
+            document.addEventListener('mouseup', () => { isDragging = false; });
+
+            const title = document.createElement('h3');
+            title.textContent = 'Move Me';
+            title.style.cssText = 'margin: 0 0 15px 0; font-size: 18px; cursor: move;';
+            controlPanel.appendChild(title);
+
+            // MUSIC SETUP
+            const audio = new Audio('https://raw.githubusercontent.com/fairygirlpie9/bearhallmusic/main/Snow%20Is%20Falling.mp3');
+            audio.loop = true;
+            audio.volume = 0.5;
+            let isMusicPlaying = false;
+
+            function createButton(text, onClick) {
+                const btn = document.createElement('button');
+                btn.textContent = text;
+                btn.style.cssText = `width: 100%; padding: 10px; margin-bottom: 10px; background: #444; color: white; border: none; border-radius: 5px; cursor: pointer; font-size: 14px; transition: background 0.3s;`;
+                btn.onmouseover = () => btn.style.background = '#555';
+                btn.onmouseout = () => btn.style.background = '#444';
+                btn.onclick = onClick;
+                return btn;
+            }
+
+            let roofVisible = true;
+            const roofButton = createButton('🏠 Roof: ON', () => {
+                const roof = scene.getObjectByName(ROOF_OBJECT_NAME);
+                if (roof) {
+                    roofVisible = !roofVisible;
+                    roof.visible = roofVisible;
+                    roofButton.textContent = roofVisible ? '🏠 Roof: ON' : '🏠 Roof: OFF';
+                }
+            });
+            controlPanel.appendChild(roofButton);
+
+            const musicButton = createButton('🎵 Music: OFF', () => {
+                isMusicPlaying = !isMusicPlaying;
+                if (isMusicPlaying) {
+                    audio.play().catch(e => {
+                        console.warn('Audio play failed:', e);
+                        isMusicPlaying = false;
+                        musicButton.textContent = '🎵 Music: OFF';
+                    });
+                    musicButton.textContent = '🎵 Music: ON';
+                } else {
+                    audio.pause();
+                    musicButton.textContent = '🎵 Music: OFF';
+                }
+            });
+            controlPanel.appendChild(musicButton);
+
+            const dayNightButton = createButton('☀️ Day Mode', () => {
+                isNightMode = !isNightMode;
+                if (isNightMode) {
+                    scene.remove(dayAmbient);
+                    scene.add(nightAmbient);
+                    scene.fog.color.setHex(0x1a1a3e);
+                    scene.background = new THREE.Color(0x0a0a1e); // Dark blue background
+                    dayNightButton.textContent = '🌙 Night Mode';
+                } else {
+                    scene.remove(nightAmbient);
+                    scene.add(dayAmbient);
+                    scene.fog.color.setHex(0xccddff);
+                    scene.background = new THREE.Color(0xffffff); // White background
+                    dayNightButton.textContent = '☀️ Day Mode';
+                }
+            });
+            controlPanel.appendChild(dayNightButton);
+
+            const shopButton = document.createElement('button');
+            shopButton.textContent = '🛒 Visit Shop';
+            shopButton.style.cssText = `width: 100%; padding: 12px; margin-bottom: 10px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border: none; border-radius: 5px; cursor: pointer; font-size: 14px; font-weight: bold;`;
+            shopButton.onclick = () => window.open(SHOP_URL, '_blank');
+            controlPanel.appendChild(shopButton);
+
+            const resetButton = createButton('🔄 Reset Scene', () => {
+                cameraDistance = initialCameraDistance;
+                cameraAngleX = initialCameraAngleX;
+                cameraAngleY = initialCameraAngleY;
+                cameraPanOffset.set(0, 0, 0);
+                
+                if (isNightMode) {
+                    isNightMode = false;
+                    scene.remove(nightAmbient);
+                    scene.add(dayAmbient);
+                    scene.fog.color.setHex(0xccddff);
+                    scene.background = new THREE.Color(0xffffff); // White background
+                    dayNightButton.textContent = '☀️ Day Mode';
+                }
+                
+                const roof = scene.getObjectByName(ROOF_OBJECT_NAME);
+                if (roof && !roofVisible) {
+                    roofVisible = true;
+                    roof.visible = true;
+                    roofButton.textContent = '🏠 Roof: ON';
+                }
+            });
+            controlPanel.appendChild(resetButton);
+
+            // UPDATE FUNCTION
+            function updateHotspots() {
+                const time = clock.getElapsedTime();
+                hotspotElements.forEach((hotspot) => {
+                    const pulse = Math.sin(time * 2 + hotspot.pulseOffset) * 0.1 + 1;
+                    hotspot.orb.scale.setScalar(pulse);
+                    hotspot.ring.rotation.z += 0.01;
+                    hotspot.orb.position.y += Math.sin(time * 2 + hotspot.pulseOffset) * 0.002;
+                });
+            }
+
+            function animate() {
+                requestAnimationFrame(animate);
+                
+                const delta = clock.getDelta();
+                const time = clock.getElapsedTime();
+                
+                if (mixer) mixer.update(delta);
+                
+                // Snow
+                const snowPos = snowParticles.attributes.position.array;
+                for (let i = 0; i < particleCount * 3; i += 3) {
+                    snowPos[i] += snowVelocities[i];
+                    snowPos[i + 1] += snowVelocities[i + 1];
+                    snowPos[i + 2] += snowVelocities[i + 2];
+                    if (snowPos[i + 1] < -200) {
+                        snowPos[i] = Math.random() * 400 - 200;
+                        snowPos[i + 1] = 200;
+                        snowPos[i + 2] = Math.random() * 400 - 200;
+                    }
+                }
+                snowParticles.attributes.position.needsUpdate = true;
+                
+                // Dust
+                const dustPos = dustParticles.attributes.position.array;
+                for (let i = 0; i < dustCount * 3; i += 3) {
+                    dustPos[i] += dustVelocities[i];
+                    dustPos[i + 1] += dustVelocities[i + 1];
+                    dustPos[i + 2] += dustVelocities[i + 2];
+                    if (dustPos[i + 1] > 50) dustPos[i + 1] = 0;
+                }
+                dustParticles.attributes.position.needsUpdate = true;
+                
+                // Smoke
+                smokeParticles.forEach((smokeData) => {
+                    const pos = smokeData.positions;
+                    const op = smokeData.opacities;
+                    const sizes = smokeData.sizes;
+                    const riseSpeed = smokeData.isFire ? 0.01 : 0.015;
+                    const maxHeight = smokeData.isFire ? 3 : 4;
+                    
+                    for (let i = 0; i < smokeData.count; i++) {
+                        pos[i * 3 + 1] += riseSpeed;
+                        pos[i * 3] += Math.sin(time * 1.5 + i * 0.5) * 0.02;
+                        pos[i * 3 + 2] += Math.cos(time * 1.2 + i * 0.3) * 0.02;
+                        sizes[i] += 0.006;
+                        
+                        const heightFromSource = pos[i * 3 + 1] - smokeData.sourcePos.y;
+                        op[i] = Math.max(0, 1 - heightFromSource / maxHeight);
+                        
+                        if (pos[i * 3 + 1] > smokeData.sourcePos.y + maxHeight || op[i] <= 0) {
+                            const spread = smokeData.isFire ? 0.15 : 0.3;
+                            pos[i * 3] = smokeData.sourcePos.x + (Math.random() - 0.5) * spread;
+                            pos[i * 3 + 1] = smokeData.sourcePos.y;
+                            pos[i * 3 + 2] = smokeData.sourcePos.z + (Math.random() - 0.5) * spread;
+                            op[i] = Math.random() * (smokeData.isFire ? 0.3 : 0.8) + 0.2;
+                            sizes[i] = Math.random() * (smokeData.isFire ? 0.3 : 0.6) + (smokeData.isFire ? 0.2 : 0.4);
+                        }
+                    }
+                    
+                    smokeData.system.geometry.attributes.position.needsUpdate = true;
+                    smokeData.system.geometry.attributes.opacity.needsUpdate = true;
+                    smokeData.system.geometry.attributes.size.needsUpdate = true;
+                });
+                
+                // Midnight Oud
+                if (midnightOud) {
+                    oudTime += delta;
+                    midnightOud.position.y += Math.sin(oudTime * 0.5) * 0.002;
+                }
+                
+                // Candle flames and fires - NO ANIMATION (removed)
+                
+                // Candle lights
+                candleLights.forEach((data) => {
+                    const flicker = Math.sin(time * data.flickerSpeed + data.offset) * 0.1 + 0.95;
+                    data.light.intensity = data.originalIntensity * flicker;
+                });
+                
+                // Camera
+                const camX = cameraTarget.x + cameraPanOffset.x + Math.sin(cameraAngleX) * Math.sin(cameraAngleY) * cameraDistance;
+                const camY = cameraTarget.y + cameraPanOffset.y + Math.cos(cameraAngleY) * cameraDistance;
+                const camZ = cameraTarget.z + cameraPanOffset.z + Math.cos(cameraAngleX) * Math.sin(cameraAngleY) * cameraDistance;
+                
+                cameraSwayTime += delta;
+                const swayX = Math.sin(cameraSwayTime * 0.3) * 0.1;
+                const swayY = Math.sin(cameraSwayTime * 0.5) * 0.05;
+                
+                camera.position.set(camX + swayX, camY + swayY, camZ);
+                camera.lookAt(cameraTarget.x + cameraPanOffset.x, cameraTarget.y + cameraPanOffset.y, cameraTarget.z + cameraPanOffset.z);
+                
+                updateHotspots();
+                renderer.render(scene, camera);
+            }
+
+            animate();
+        }
+
+        // Handle window resize
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
